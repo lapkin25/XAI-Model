@@ -752,6 +752,10 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
             print("  добавили дизъюнкцию", [predictors[v] for v in added_features])
             print("  AUC(phi фенотипа) =", current_auc)
 
+            # проверка! как поменяется точность, если не формировать фенотипы
+            added_features = []
+
+
             # Формируем бинарный фенотип...
             preds = []
             for i in range(data.x.shape[0]):
@@ -759,6 +763,11 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
                 for model_ind, model in enumerate(aggregated_model.models):
                     # если первичный ФР не сработал, то count остается прежним
                     if data.x[i, primary_feature] >= model.cutoffs[primary_feature]:
+
+
+                        # проверка
+                        count += 1
+
                         z = False
                         for k in added_features:
                             z = z or data.x[i, k] >= model.cutoffs[k]

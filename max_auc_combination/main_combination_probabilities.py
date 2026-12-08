@@ -716,3 +716,66 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         l.sort(reverse=True)
         for v in l:
             print(v)
+
+        # Фенотипы
+        print("ФЕНОТИПЫ...")
+        #print(phi.shape)
+        phenotypes = np.zeros_like(data.x)
+        for primary_feature in range(data.x.shape[1]):
+            auc0 = sklearn_metrics.roc_auc_score(data.y, mean_phi[:, primary_feature])
+            print(predictors[primary_feature], "AUC(phi) =", auc0)
+            added_features = []
+            current_auc = auc0
+            while True:
+                max_auc = 0.0
+                best_k = None
+                for k in range(data.x.shape[1]):
+                    if k != primary_feature and k not in added_features:
+                        added_features.append(k)
+                        # вычисление AUC фенотипа...
+                        preds = []
+                        for i in range(data.x.shape[0]):
+                            pred = max([mean_phi[i, j] for j in added_features])
+                            preds.append(pred + mean_phi[i, primary_feature])
+                        auc = sklearn_metrics.roc_auc_score(data.y, preds)
+                        if auc > max_auc:
+                            max_auc = auc
+                            best_k = k
+                        added_features.pop()
+                if max_auc > current_auc:
+                    current_auc = max_auc
+                    added_features.append(best_k)
+                    #print("     добавили ", predictors[best_k], "=> auc =", current_auc)
+                else:
+                    break
+            print("  добавили дизъюнкцию", [predictors[v] for v in added_features])
+            print("  AUC(phi фенотипа) =", current_auc)
+
+            # Формируем бинарный фенотип...
+            preds = []
+            for i in range(data.x.shape[0]):
+                count = 0  # сколько моделей предсказывают "1" в рамках данного фенотипа
+                for model_ind, model in enumerate(aggregated_model.models):
+                    # если первичный ФР не сработал, то count остается прежним
+                    if data.x[i, primary_feature] >= model.cutoffs[primary_feature]:
+                        z = False
+                        for k in added_features:
+                            z = z or data.x[i, k] >= model.cutoffs[k]
+                        if z:
+                            count += 1
+                preds.append(count)
+            phenotypes[:, primary_feature] = preds
+            auc1 = sklearn_metrics.roc_auc_score(data.y, preds)
+            print("AUC фенотипа =", auc1)
+
+        # TODO: оценить AUC модели МЛР, построенной на фенотипах phenotypes
+        X_train = phenotypes[indices_train_all, :]
+        Y_train = data.y[indices_train_all]
+        X_test = phenotypes[indices_test_all, :]
+        Y_test = data.y[indices_test_all]
+
+        logistic_model = LogisticRegression(max_iter=10000)
+        logistic_model.fit(X_train, Y_train)
+        pred = logistic_model.predict_proba(X_test)[:, 1]
+        auc = sklearn_metrics.roc_auc_score(Y_test, pred)
+        print("AUC МЛР =", auc)

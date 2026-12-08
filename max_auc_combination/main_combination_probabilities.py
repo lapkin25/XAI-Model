@@ -542,7 +542,7 @@ if set_all_cutoffs is not None:
 
 threshold = 0.025
 
-num_splits = 1  #2
+num_splits = 30  #2
 
 
 csvfile = open('splits.csv', 'w', newline='')
@@ -553,6 +553,7 @@ csvwriter.writerow(["auc_cv", "sen_cv", "spec_cv", "auc_test (agg)", "sen_test (
 
 prev_num = 0  # 8
 
+fout = open('output.txt', 'w')
 for it in range(prev_num + 1, prev_num + 1 + num_splits):
     print("SPLIT #", it, "of", num_splits)
     np.random.seed(it + 42)
@@ -779,3 +780,5 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         pred = logistic_model.predict_proba(X_test)[:, 1]
         auc = sklearn_metrics.roc_auc_score(Y_test, pred)
         print("AUC МЛР =", auc)
+        fout.write(str(auc) + "\n")
+fout.close()

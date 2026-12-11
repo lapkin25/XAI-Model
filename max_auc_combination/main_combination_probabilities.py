@@ -542,7 +542,7 @@ if set_all_cutoffs is not None:
 
 threshold = 0.025
 
-num_splits = 30  #2
+num_splits = 1  #2
 
 
 csvfile = open('splits.csv', 'w', newline='')
@@ -693,7 +693,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
 
         # TODO: глобальные объяснения - для каждой пары предикторов посчитать, у скольких наблюдений сумма соответствующих
         #   чисел Шепли не меньше порога отсечения
-
+        """
         pairs_counter = np.zeros((data.x.shape[1], data.x.shape[1]), dtype=int)
         pairs_counter_zeros = np.zeros((data.x.shape[1], data.x.shape[1]), dtype=int)
         for i in range(data.x.shape[0]):
@@ -717,7 +717,42 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         l.sort(reverse=True)
         for v in l:
             print(v)
+        """
+        
+        # Для каждой тройки предикторов (в том числе совпадающих) считаем AUC суммы чисел Шепли
+        triple_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                for j3 in range(j2, data.x.shape[1]):
+                    pred = mean_phi[:, j1] + mean_phi[:, j2] + mean_phi[:, j3]
+                    triple_auc[j1, j2, j3] = sklearn_metrics.roc_auc_score(data.y, pred)
+        # упорядочим все пары по убыванию AUC
+        l = []
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                for j3 in range(j2, data.x.shape[1]):
+                    l.append((triple_auc[j1, j2, j3], predictors[j1], predictors[j2], predictors[j3]))
+        l.sort(reverse=True)
+        for v in l:
+            print(v)
 
+        # Для каждой пары предикторов (в том числе совпадающих) считаем AUC суммы чисел Шепли
+        pair_auc = np.zeros((data.x.shape[1], data.x.shape[1]))
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                pred = mean_phi[:, j1] + mean_phi[:, j2]
+                pair_auc[j1, j2] = sklearn_metrics.roc_auc_score(data.y, pred)
+        # упорядочим все пары по убыванию AUC
+        l = []
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                l.append((pair_auc[j1, j2], predictors[j1], predictors[j2]))
+        l.sort(reverse=True)
+        for v in l:
+            print(v)
+        
+
+        """
         # Фенотипы
         print("ФЕНОТИПЫ...")
         #print(phi.shape)
@@ -753,7 +788,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
             print("  AUC(phi фенотипа) =", current_auc)
 
             # проверка! как поменяется точность, если не формировать фенотипы
-            added_features = []
+            #added_features = []
 
 
             # Формируем бинарный фенотип...
@@ -766,7 +801,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
 
 
                         # проверка
-                        count += 1
+                        #count += 1
 
                         z = False
                         for k in added_features:
@@ -790,4 +825,5 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         auc = sklearn_metrics.roc_auc_score(Y_test, pred)
         print("AUC МЛР =", auc)
         fout.write(str(auc) + "\n")
+        """
 fout.close()

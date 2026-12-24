@@ -722,7 +722,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
 
         # График с числами Шепли
         j1 = predictors.index('Cr')
-        j2 = predictors.index('NEUT')
+        j2 = predictors.index('PCT')
 
         x1 = mean_phi[:, j1]
         x2 = mean_phi[:, j2]
@@ -731,7 +731,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         plt.scatter(x1[y == 0], x2[y == 0], marker='.', c='blue')  #, alpha=0.5)  #, linewidths=1)
         plt.scatter(x1[y == 1], x2[y == 1], marker='x', c='red')  #alpha=0.5
 
-        for b in [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1]:
+        for b in [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07]:
             plt.axline((0, b), (b, 0), c='green')
 
         plt.xlabel('phi[' + predictors[j1] + ']')
@@ -999,6 +999,49 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         for (j1, j2, j3), coef in zip(triples, logistic_model.coef_[0][len(pairs):], strict=True):
             print(predictors[j1], '&', predictors[j2], '&', predictors[j3], '->', coef)
 
+
+        """
+        # ИТОГОВОЕ ТЕСТИРОВАНИЕ: модель МЛР на основе бинаризованных сумм чисел Шепли (phi[i] + phi[j] > p0)
+        print("СУММЫ ПАР ЧИСЕЛ ШЕПЛИ...")
+        pairs = []
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                if mean_pair_auc[j1, j2] > 0.88:
+                    pairs.append((j1, j2))
+
+        phi_train = aggregated_model.interpret_ensemble_Shapley(x_train_all)
+        phi_test = aggregated_model.interpret_ensemble_Shapley(x_test_all)
+
+        threshold1 = 0.02
+
+        # z - бинарные признаки (бинаризованные суммы чисел Шепли)
+        z = np.zeros((len(x_train_all), len(pairs)), dtype=int)
+        z_test = np.zeros((len(x_test_all), len(pairs)), dtype=int)
+        for idx, (j1, j2) in enumerate(pairs):
+            z[:, idx] = np.where(phi_train[:, j1] + phi_train[:, j2] > threshold1, 1, 0)
+            z_test[:, idx] = np.where(phi_test[:, j1] + phi_test[:, j2] > threshold1, 1, 0)
+
+        # Создаём модель с L1-штрафом
+        logistic_model = LogisticRegression(penalty='l1', solver='liblinear', max_iter=10000)
+        #logistic_model.fit(z, y_train_all)
+
+        # Подбираем оптимальный alpha через кросс-валидацию
+        param_grid = {'C': [0.01, 0.1, 1, 10]}  # Значения alpha для перебора
+        grid_search = GridSearchCV(logistic_model, param_grid, cv=5, scoring='roc_auc')
+        grid_search.fit(z, y_train_all)
+
+        # Лучшая модель
+        logistic_model = grid_search.best_estimator_
+
+        pred = logistic_model.predict_proba(z_test)[:, 1]
+        auc = sklearn_metrics.roc_auc_score(y_test_all, pred)
+
+        print("AUC (test) =", auc)
+        print("Весовые коэффициенты:")
+        for (j1, j2), coef in zip(pairs, logistic_model.coef_[0]):
+            print('phi[' + predictors[j1] + '] + phi[' + predictors[j2] + '] >', threshold1, '->', coef)
+        """
+        
 
         """
         # Фенотипы

@@ -793,7 +793,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         NUM_SPLITS = 8
         skf = StratifiedKFold(n_splits=NUM_SPLITS)
         sum_triple_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
-        sum_pair_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
+        sum_pair_auc = np.zeros((data.x.shape[1], data.x.shape[1]))
         for fold, (train_index, test_index) in enumerate(skf.split(x_train_all, y_train_all)):
             print("FOLD", fold + 1)
             x_train, x_test = x_train_all[train_index, :], x_train_all[test_index, :]

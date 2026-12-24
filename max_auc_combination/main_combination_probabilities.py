@@ -378,6 +378,30 @@ class AggregatedModel:
 
         return model
 
+    def interpret_ensemble_Shapley(self, x):
+        all_pred = []
+        all_phi = []
+        all_phi_0 = []
+        for model_ind, model in enumerate(aggregated_model.models):
+            # предсказания вероятности
+            pred = model.predict_proba(x)[:, 1]
+            all_pred.append(pred)
+            phi = np.zeros((x.shape[0], x.shape[1]))
+            phi_0 = np.zeros(x.shape[0])
+            z = np.zeros((x.shape[0], x.shape[1]), dtype=int)
+            for j in range(x.shape[1]):
+                z[:, j] = np.where(x[:, j] >= model.cutoffs[j], 1, 0)
+            for i in range(x.shape[0]):
+                vec = model.clf.interpret_Shapley(z[i, :])
+                phi[i, :] = vec
+                phi_0[i] = pred[i] - np.sum(vec)
+            all_phi.append(phi)
+            all_phi_0.append(phi_0)
+        mean_pred = np.mean(np.vstack(all_pred), axis=0)
+        mean_phi_0 = np.mean(np.vstack(all_phi_0), axis=0)
+        mean_phi = np.mean(all_phi, axis=0)
+        return mean_phi
+
 
 def find_predictors_to_invert(data, predictors):
     # обучаем логистическую регрессию с выделенными признаками,
@@ -569,6 +593,9 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
             #auc_history = []
             # TODO: вывести точность модели на кросс-валидации
             for fold, (train_index, test_index) in enumerate(skf.split(x_train_all, y_train_all)):
+                # TODO: уточнить, правильна ли тут индексация!
+                #   (train_index, test_index) - это индексы в массиве x_train_all, y_train_all?
+                #   тогда почему дальше они становятся индексами в data.x, data.y?
                 x_train, x_test = data.x[train_index, :], data.x[test_index, :]
                 y_train, y_test = data.y[train_index], data.y[test_index]
                 print("  Fold", fold + 1)
@@ -671,6 +698,10 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         print("mean_phi_0 =", mean_phi_0)
 
         print()
+
+        """
+        # раскомментировать для вывода статистики по пациентам
+        
         print("Статистика по пациентам")
         print()
         for i in range(data.x.shape[0]):
@@ -686,6 +717,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
                 for j in range(data.x.shape[1]):
                     print("  %s [%.1f%%]" % (predictors[j], all_phi[k][i, j] * 100), end='')
                 print()
+        """
 
         auc1, sen1, spec1 = t_model(aggregated_model, x_test_all, y_test_all, threshold)
 
@@ -718,6 +750,9 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         for v in l:
             print(v)
         """
+
+        """
+        # Закомментировано - без кросс-валидации! 
         
         # Для каждой тройки предикторов (в том числе совпадающих) считаем AUC суммы чисел Шепли
         triple_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
@@ -726,7 +761,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
                 for j3 in range(j2, data.x.shape[1]):
                     pred = mean_phi[:, j1] + mean_phi[:, j2] + mean_phi[:, j3]
                     triple_auc[j1, j2, j3] = sklearn_metrics.roc_auc_score(data.y, pred)
-        # упорядочим все пары по убыванию AUC
+        # упорядочим все тройки по убыванию AUC
         l = []
         for j1 in range(data.x.shape[1]):
             for j2 in range(j1, data.x.shape[1]):
@@ -750,7 +785,63 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         l.sort(reverse=True)
         for v in l:
             print(v)
-        
+        """
+
+        print("Считаем числа Шепли на кросс-валидации...")
+        # На кросс-валидации - делим обучающую выборку на фолды - и на каждом фолде с нуля обучаем модель;
+        #    рассчитываем числа Шепли
+        NUM_SPLITS = 8
+        skf = StratifiedKFold(n_splits=NUM_SPLITS)
+        sum_triple_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
+        sum_pair_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
+        for fold, (train_index, test_index) in enumerate(skf.split(x_train_all, y_train_all)):
+            print("FOLD", fold + 1)
+            x_train, x_test = x_train_all[train_index, :], x_train_all[test_index, :]
+            y_train, y_test = y_train_all[train_index], y_train_all[test_index]
+
+            aggregated_model1 = AggregatedModel()
+            print("  Обучение ансамблевой модели...")
+            aggregated_model1.fit(x_train, y_train, set_all_cutoffs=set_all_cutoffs)
+            phi_test = aggregated_model1.interpret_ensemble_Shapley(x_test)
+
+            triple_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
+            for j1 in range(data.x.shape[1]):
+                for j2 in range(j1, data.x.shape[1]):
+                    for j3 in range(j2, data.x.shape[1]):
+                        pred = phi_test[:, j1] + phi_test[:, j2] + phi_test[:, j3]
+                        triple_auc[j1, j2, j3] = sklearn_metrics.roc_auc_score(y_test, pred)
+            sum_triple_auc += triple_auc
+
+            # Для каждой пары предикторов (в том числе совпадающих) считаем AUC суммы чисел Шепли
+            pair_auc = np.zeros((data.x.shape[1], data.x.shape[1]))
+            for j1 in range(data.x.shape[1]):
+                for j2 in range(j1, data.x.shape[1]):
+                    pred = phi_test[:, j1] + phi_test[:, j2]
+                    pair_auc[j1, j2] = sklearn_metrics.roc_auc_score(y_test, pred)
+            sum_pair_auc += pair_auc
+
+        mean_triple_auc = sum_triple_auc / NUM_SPLITS
+        mean_pair_auc = sum_pair_auc / NUM_SPLITS
+
+        # упорядочим все тройки по убыванию AUC
+        l = []
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                for j3 in range(j2, data.x.shape[1]):
+                    l.append((mean_triple_auc[j1, j2, j3], predictors[j1], predictors[j2], predictors[j3]))
+        l.sort(reverse=True)
+        for v in l:
+            print(v)
+
+        # упорядочим все пары по убыванию AUC
+        l = []
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                l.append((mean_pair_auc[j1, j2], predictors[j1], predictors[j2]))
+        l.sort(reverse=True)
+        for v in l:
+            print(v)
+
 
         """
         # Фенотипы

@@ -7,7 +7,7 @@ sys.path.insert(1, '../dichotomization')
 from dichotomization.read_data import Data
 from sklearn.linear_model import LogisticRegression
 import csv
-from sklearn.model_selection import train_test_split, StratifiedKFold
+from sklearn.model_selection import train_test_split, StratifiedKFold, GridSearchCV
 import numpy as np
 from sklearn import tree
 from sklearn.metrics import confusion_matrix
@@ -787,10 +787,13 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
             print(v)
         """
 
+
+        #"""
+        # КРОСС-ВАЛИДАЦИЯ
         print("Считаем числа Шепли на кросс-валидации...")
         # На кросс-валидации - делим обучающую выборку на фолды - и на каждом фолде с нуля обучаем модель;
         #    рассчитываем числа Шепли
-        NUM_SPLITS = 8
+        NUM_SPLITS = 3  #8
         skf = StratifiedKFold(n_splits=NUM_SPLITS)
         sum_triple_auc = np.zeros((data.x.shape[1], data.x.shape[1], data.x.shape[1]))
         sum_pair_auc = np.zeros((data.x.shape[1], data.x.shape[1]))
@@ -823,6 +826,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         mean_triple_auc = sum_triple_auc / NUM_SPLITS
         mean_pair_auc = sum_pair_auc / NUM_SPLITS
 
+        print('тройки:')
         # упорядочим все тройки по убыванию AUC
         l = []
         for j1 in range(data.x.shape[1]):
@@ -833,6 +837,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         for v in l:
             print(v)
 
+        print('пары:')
         # упорядочим все пары по убыванию AUC
         l = []
         for j1 in range(data.x.shape[1]):
@@ -841,6 +846,110 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         l.sort(reverse=True)
         for v in l:
             print(v)
+        #"""
+
+
+        # ИТОГОВОЕ ТЕСТИРОВАНИЕ: модель МЛР на основе конъюнкций пар
+        print("ПАРЫ...")
+        pairs = []
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                if mean_pair_auc[j1, j2] > 0.88:
+                    pairs.append((j1, j2))
+
+        # z - бинарные признаки-конъюнкции
+        z = np.zeros((len(x_train_all), len(pairs)), dtype=int)
+        z_test = np.zeros((len(x_test_all), len(pairs)), dtype=int)
+        for idx, (j1, j2) in enumerate(pairs):
+            """
+            # первый вариант - среднее между бинарными значениями по ансамблю из 5 моделей
+            z[:, idx] = np.mean([np.where(x_train_all[:, j1] >= aggregated_model.models[model_idx].cutoffs[j1], 1, 0) &\
+                np.where(x_train_all[:, j2] >= aggregated_model.models[model_idx].cutoffs[j2], 1, 0)\
+                    for model_idx in range(len(aggregated_model.models))])
+            """
+            # второй вариант - усреднить пороги ансамбля из 5 моделей (тогда все признаки - бинарные)
+            z[:, idx] = np.where(x_train_all[:, j1] >= np.mean([aggregated_model.models[model_idx].cutoffs[j1]
+                    for model_idx in range(len(aggregated_model.models))]), 1, 0) &\
+                np.where(x_train_all[:, j2] >= np.mean([aggregated_model.models[model_idx].cutoffs[j2]
+                    for model_idx in range(len(aggregated_model.models))]), 1, 0)
+            z_test[:, idx] = np.where(x_test_all[:, j1] >= np.mean([aggregated_model.models[model_idx].cutoffs[j1]
+                    for model_idx in range(len(aggregated_model.models))]), 1, 0) & \
+                np.where(x_test_all[:, j2] >= np.mean([aggregated_model.models[model_idx].cutoffs[j2]
+                    for model_idx in range(len(aggregated_model.models))]), 1, 0)
+
+        # Создаём модель с L1-штрафом
+        logistic_model = LogisticRegression(penalty='l1', solver='liblinear', max_iter=10000)
+        #logistic_model.fit(z, y_train_all)
+
+        # Подбираем оптимальный alpha через кросс-валидацию
+        param_grid = {'C': [0.01, 0.1, 1, 10]}  # Значения alpha для перебора
+        grid_search = GridSearchCV(logistic_model, param_grid, cv=5, scoring='roc_auc')
+        grid_search.fit(z, y_train_all)
+
+        # Лучшая модель
+        logistic_model = grid_search.best_estimator_
+
+        pred = logistic_model.predict_proba(z_test)[:, 1]
+        auc = sklearn_metrics.roc_auc_score(y_test_all, pred)
+
+        print("AUC (test) =", auc)
+        print("Весовые коэффициенты:")
+        for (j1, j2), coef in zip(pairs, logistic_model.coef_[0]):
+            print(predictors[j1], '&', predictors[j2], '->', coef)
+
+
+        # ИТОГОВОЕ ТЕСТИРОВАНИЕ: модель МЛР на основе конъюнкций _троек_
+        print("ТРОЙКИ...")
+        triples = []
+        for j1 in range(data.x.shape[1]):
+            for j2 in range(j1, data.x.shape[1]):
+                for j3 in range(j2, data.x.shape[1]):
+                    if mean_triple_auc[j1, j2, j3] > 0.9:
+                        triples.append((j1, j2, j3))
+
+        # z - бинарные признаки-конъюнкции
+        z = np.zeros((len(x_train_all), len(triples)), dtype=int)
+        z_test = np.zeros((len(x_test_all), len(triples)), dtype=int)
+        for idx, (j1, j2, j3) in enumerate(triples):
+            """
+            # первый вариант - среднее между бинарными значениями по ансамблю из 5 моделей
+            z[:, idx] = np.mean([np.where(x_train_all[:, j1] >= aggregated_model.models[model_idx].cutoffs[j1], 1, 0) &\
+                np.where(x_train_all[:, j2] >= aggregated_model.models[model_idx].cutoffs[j2], 1, 0)\
+                    for model_idx in range(len(aggregated_model.models))])
+            """
+            # второй вариант - усреднить пороги ансамбля из 5 моделей (тогда все признаки - бинарные)
+            z[:, idx] = np.where(x_train_all[:, j1] >= np.mean([aggregated_model.models[model_idx].cutoffs[j1]
+                                                                for model_idx in range(len(aggregated_model.models))]), 1, 0) & \
+                        np.where(x_train_all[:, j2] >= np.mean([aggregated_model.models[model_idx].cutoffs[j2]
+                                                                for model_idx in range(len(aggregated_model.models))]), 1, 0) & \
+                        np.where(x_train_all[:, j3] >= np.mean([aggregated_model.models[model_idx].cutoffs[j3]
+                                                                for model_idx in range(len(aggregated_model.models))]), 1, 0)
+            z_test[:, idx] = np.where(x_test_all[:, j1] >= np.mean([aggregated_model.models[model_idx].cutoffs[j1]
+                                                                    for model_idx in range(len(aggregated_model.models))]), 1, 0) & \
+                             np.where(x_test_all[:, j2] >= np.mean([aggregated_model.models[model_idx].cutoffs[j2]
+                                                                    for model_idx in range(len(aggregated_model.models))]), 1, 0) & \
+                             np.where(x_test_all[:, j3] >= np.mean([aggregated_model.models[model_idx].cutoffs[j3]
+                                                                    for model_idx in range(len(aggregated_model.models))]), 1, 0)
+
+        # Создаём модель с L1-штрафом
+        logistic_model = LogisticRegression(penalty='l1', solver='liblinear', max_iter=10000)
+        #logistic_model.fit(z, y_train_all)
+
+        # Подбираем оптимальный alpha через кросс-валидацию
+        param_grid = {'C': [0.01, 0.1, 1, 10]}  # Значения alpha для перебора
+        grid_search = GridSearchCV(logistic_model, param_grid, cv=5, scoring='roc_auc')
+        grid_search.fit(z, y_train_all)
+
+        # Лучшая модель
+        logistic_model = grid_search.best_estimator_
+
+        pred = logistic_model.predict_proba(z_test)[:, 1]
+        auc = sklearn_metrics.roc_auc_score(y_test_all, pred)
+
+        print("AUC (test) =", auc)
+        print("Весовые коэффициенты:")
+        for (j1, j2, j3), coef in zip(triples, logistic_model.coef_[0]):
+            print(predictors[j1], '&', predictors[j2], '&', predictors[j3], '->', coef)
 
 
         """

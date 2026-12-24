@@ -889,6 +889,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
                 np.where(x_train_all[:, j2] >= aggregated_model.models[model_idx].cutoffs[j2], 1, 0)\
                     for model_idx in range(len(aggregated_model.models))])
             """
+            """
             # второй вариант - усреднить пороги ансамбля из 5 моделей (тогда все признаки - бинарные)
             z[:, idx] = np.where(x_train_all[:, j1] >= np.mean([aggregated_model.models[model_idx].cutoffs[j1]
                     for model_idx in range(len(aggregated_model.models))]), 1, 0) &\
@@ -898,6 +899,15 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
                     for model_idx in range(len(aggregated_model.models))]), 1, 0) & \
                 np.where(x_test_all[:, j2] >= np.mean([aggregated_model.models[model_idx].cutoffs[j2]
                     for model_idx in range(len(aggregated_model.models))]), 1, 0)
+            """
+            # третий вариант - логическое условие "сумма баллов по выбранным предикторам >= 5"
+            #   (количество баллов - это число моделей ансамбля, посчитавших значение предиктора фактором риска)
+            z[:, idx] = np.where(np.sum([np.where(x_train_all[:, j1] >= aggregated_model.models[model_idx].cutoffs[j1], 1, 0) + \
+                                        np.where(x_train_all[:, j2] >= aggregated_model.models[model_idx].cutoffs[j2], 1, 0) \
+                                        for model_idx in range(len(aggregated_model.models))], axis=0) >= 5, 1, 0)
+            z_test[:, idx] = np.where(np.sum([np.where(x_test_all[:, j1] >= aggregated_model.models[model_idx].cutoffs[j1], 1, 0) + \
+                                            np.where(x_test_all[:, j2] >= aggregated_model.models[model_idx].cutoffs[j2], 1, 0) \
+                                            for model_idx in range(len(aggregated_model.models))], axis=0) >= 5, 1, 0)
 
         # Создаём модель с L1-штрафом
         logistic_model = LogisticRegression(penalty='l1', solver='liblinear', max_iter=10000)
@@ -1012,7 +1022,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         phi_train = aggregated_model.interpret_ensemble_Shapley(x_train_all)
         phi_test = aggregated_model.interpret_ensemble_Shapley(x_test_all)
 
-        threshold1 = 0.02
+        threshold1 = 0.025
 
         # z - бинарные признаки (бинаризованные суммы чисел Шепли)
         z = np.zeros((len(x_train_all), len(pairs)), dtype=int)
@@ -1041,7 +1051,7 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         for (j1, j2), coef in zip(pairs, logistic_model.coef_[0]):
             print('phi[' + predictors[j1] + '] + phi[' + predictors[j2] + '] >', threshold1, '->', coef)
         """
-        
+
 
         """
         # Фенотипы

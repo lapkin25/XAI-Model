@@ -719,6 +719,28 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
                 print()
         """
 
+
+        # График с числами Шепли
+        j1 = predictors.index('Cr')
+        j2 = predictors.index('NEUT')
+
+        x1 = mean_phi[:, j1]
+        x2 = mean_phi[:, j2]
+        y = data.y
+
+        plt.scatter(x1[y == 0], x2[y == 0], marker='.', c='blue')  #, alpha=0.5)  #, linewidths=1)
+        plt.scatter(x1[y == 1], x2[y == 1], marker='x', c='red')  #alpha=0.5
+
+        for b in [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1]:
+            plt.axline((0, b), (b, 0), c='green')
+
+        plt.xlabel('phi[' + predictors[j1] + ']')
+        plt.ylabel('phi[' + predictors[j2] + ']')
+
+        plt.show()
+
+
+
         auc1, sen1, spec1 = t_model(aggregated_model, x_test_all, y_test_all, threshold)
 
         csvwriter.writerow(map(str, [cv_auc, cv_sens, cv_spec, auc1, sen1, spec1, auc2, sen2, spec2]))

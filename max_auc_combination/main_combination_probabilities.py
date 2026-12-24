@@ -897,6 +897,9 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         for (j1, j2), coef in zip(pairs, logistic_model.coef_[0]):
             print(predictors[j1], '&', predictors[j2], '->', coef)
 
+        z_pairs = z.copy()
+        z_pairs_test = z_test.copy()
+
 
         # ИТОГОВОЕ ТЕСТИРОВАНИЕ: модель МЛР на основе конъюнкций _троек_
         print("ТРОЙКИ...")
@@ -904,6 +907,8 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         for j1 in range(data.x.shape[1]):
             for j2 in range(j1, data.x.shape[1]):
                 for j3 in range(j2, data.x.shape[1]):
+                    #if not (j1 == j2 == j3) and (j1 == j2 or j1 == j3 or j2 == j3):
+                    #    continue
                     if mean_triple_auc[j1, j2, j3] > 0.9:
                         triples.append((j1, j2, j3))
 
@@ -949,6 +954,27 @@ for it in range(prev_num + 1, prev_num + 1 + num_splits):
         print("AUC (test) =", auc)
         print("Весовые коэффициенты:")
         for (j1, j2, j3), coef in zip(triples, logistic_model.coef_[0]):
+            print(predictors[j1], '&', predictors[j2], '&', predictors[j3], '->', coef)
+
+
+        print("ПАРЫ и ТРОЙКИ")
+        z_pairs_triples = np.hstack((z_pairs, z))
+        z_pairs_triples_test = np.hstack((z_pairs_test, z_test))
+        logistic_model = LogisticRegression(penalty='l1', solver='liblinear', max_iter=10000)
+        # Подбираем оптимальный alpha через кросс-валидацию
+        param_grid = {'C': [0.01, 0.1, 1, 10]}  # Значения alpha для перебора
+        grid_search = GridSearchCV(logistic_model, param_grid, cv=5, scoring='roc_auc')
+        grid_search.fit(z_pairs_triples, y_train_all)
+        # Лучшая модель
+        logistic_model = grid_search.best_estimator_
+        # оценка модели
+        pred = logistic_model.predict_proba(z_pairs_triples_test)[:, 1]
+        auc = sklearn_metrics.roc_auc_score(y_test_all, pred)
+        print("AUC (test) =", auc)
+        print("Весовые коэффициенты:")
+        for (j1, j2), coef in zip(pairs, logistic_model.coef_[0][:len(pairs)], strict=True):
+            print(predictors[j1], '&', predictors[j2], '->', coef)
+        for (j1, j2, j3), coef in zip(triples, logistic_model.coef_[0][len(pairs):], strict=True):
             print(predictors[j1], '&', predictors[j2], '&', predictors[j3], '->', coef)
 
 
